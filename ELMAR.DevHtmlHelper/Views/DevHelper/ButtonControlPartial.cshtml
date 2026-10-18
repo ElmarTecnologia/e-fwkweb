@@ -1,10 +1,43 @@
-﻿@Html.DevExpress().Button(
+﻿@{
+Html.DevExpress().Button(
 settings => {
     settings.Name = ViewBag.Name;
     settings.Text = ViewBag.Titulo;
     settings.EnableTheming = true;
     settings.Theme = ViewBag.Tema;
-    settings.Width = ViewBag.Largura;
+
+    if (ViewBag.Largura != null)
+    {
+        string largura = ViewBag.Largura.ToString();
+        if (largura.Contains("%"))
+        {
+            double larguraPercentual;
+            if (double.TryParse(largura.Replace("%", ""), out larguraPercentual))
+            {
+                settings.Width = System.Web.UI.WebControls.Unit.Percentage(larguraPercentual);
+            }
+        }
+        else if (largura.Contains("px"))
+        {
+            int larguraPixel;
+            if (int.TryParse(largura.Replace("px", ""), out larguraPixel))
+            {
+                settings.Width = System.Web.UI.WebControls.Unit.Pixel(larguraPixel);
+            }
+        }
+        else
+        {
+            int larguraPx;
+            if (int.TryParse(largura, out larguraPx))
+            {
+                settings.Width = System.Web.UI.WebControls.Unit.Pixel(larguraPx);
+            }
+        }
+    }
+
+    settings.ControlStyle.CssClass = string.IsNullOrWhiteSpace(settings.ControlStyle.CssClass)
+        ? "rdp-mobile-button"
+        : settings.ControlStyle.CssClass + " rdp-mobile-button";
 
     if (ViewBag.VerificaAutorizacao)
     {
@@ -99,4 +132,5 @@ settings => {
         }
 
     }
-}).GetHtml()
+}).Render();
+}

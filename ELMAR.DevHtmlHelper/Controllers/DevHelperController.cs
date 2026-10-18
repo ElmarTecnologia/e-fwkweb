@@ -735,9 +735,42 @@ namespace ELMAR.DevHtmlHelper.Controllers
             return PartialView(viewFile);
         }
 
-        public ActionResult ButtonControlPartial(string Name, string Titulo, string Tema = "Default", string Controller = "", string Action = "", RouteValueDictionary Params = null, string Url = "", bool VerificaAutorizacao = true, string Target = "_blank", string GridParent = "", string GridParams = "", int Largura = 110, bool RequerConfirmacao = false)
+        public ActionResult ButtonControlPartial(string Name, string Titulo, string Tema = "Default", string Controller = "", string Action = "", RouteValueDictionary Params = null, string Url = "", bool VerificaAutorizacao = true, string Target = "_blank", string GridParent = "", string GridParams = "", string Largura = "110", bool RequerConfirmacao = false)
         {
             string viewFile = "DevHelper/ButtonControlPartial";
+
+            RouteValueDictionary sanitizedParams = null;
+            if (Params != null)
+            {
+                var reservedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "Name", "Titulo", "Tema", "Controller", "Action", "Url", "VerificaAutorizacao",
+                    "Target", "GridParent", "GridParams", "Largura", "RequerConfirmacao"
+                };
+
+                sanitizedParams = new RouteValueDictionary();
+                foreach (var item in Params)
+                {
+                    if (reservedKeys.Contains(item.Key))
+                        continue;
+
+                    if (item.Value != null)
+                    {
+                        Type valueType = item.Value.GetType();
+                        if (typeof(System.Web.Mvc.IValueProvider).IsAssignableFrom(valueType))
+                            continue;
+
+                        string valueText = item.Value.ToString();
+                        if (valueText.IndexOf("System.Web.Mvc.DictionaryValueProvider", StringComparison.OrdinalIgnoreCase) >= 0)
+                            continue;
+                    }
+
+                    sanitizedParams[item.Key] = item.Value;
+                }
+
+                if (sanitizedParams.Count == 0)
+                    sanitizedParams = null;
+            }
 
             ViewData["Name"] = Name.Equals(string.Empty) ? Regex.Replace(Titulo, "[^0-9a-zA-Z]+", "") : Regex.Replace(Name, "[^0-9a-zA-Z]+", "");
             ViewData["Titulo"] = Titulo;
@@ -745,7 +778,7 @@ namespace ELMAR.DevHtmlHelper.Controllers
             ViewData["Controller"] = Controller;
             ViewData["Url"] = Url;
             ViewData["Tema"] = Tema;
-            ViewData["Params"] = Params;
+            ViewData["Params"] = sanitizedParams;
             ViewBag.Target = Target;
             ViewBag.GridParent = GridParent;
             ViewBag.GridParams = GridParams;

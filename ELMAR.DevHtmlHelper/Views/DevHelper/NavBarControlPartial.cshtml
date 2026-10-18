@@ -28,26 +28,41 @@
     {
         Largura = System.Web.UI.WebControls.Unit.Pixel(int.Parse(ViewBag.Largura.Replace("px", "")));
     }
+
+    bool isMobile = ELMAR.DevHtmlHelper.Models.Util.IsMobileDevice(Request);
+    bool expanded = false;
+    if (ViewBag.Expanded != null)
+    {
+        bool.TryParse(ViewBag.Expanded.ToString(), out expanded);
+    }
+
+    var orderedMenuGroups = Menus
+        .OrderBy(x => x.Pai != null && x.Pai.Titulo == "Menu" ? 0 : x.Pai != null && x.Pai.Titulo == "Acesso" ? 2 : 1)
+        .ThenBy(x => x.Pai != null ? x.Pai.Order : x.Order)
+        .ThenBy(x => x.Order)
+        .ThenBy(x => x.Titulo)
+        .ToList();
 }
 
 @Html.DevExpress().NavBar(settings =>
 {
     settings.Name = ViewBag.Name;
-    settings.Width = Largura;
+    settings.Width = isMobile ? System.Web.UI.WebControls.Unit.Percentage(100) : Largura;
     settings.Theme = ViewBag.Tema;
     settings.EnableTheming = true;
-    settings.AutoCollapse = !(bool)ViewBag.Expanded;
+    settings.AutoCollapse = isMobile || !expanded;
     settings.Styles.Item.Font.Size = System.Web.UI.WebControls.FontUnit.Point(9);
     settings.Styles.Item.CssClass = "tm-execute"; //Microdata Tag Class
     settings.ClientSideEvents.ItemClick = "function(s, e) { if(e.item.GetNavigateUrl()!='') CallbackPanel.PerformCallback(); }";
     settings.ClientSideEvents.HeaderClick = "function(s, e) { if(e.group.name != '') CallbackPanel.PerformCallback(); e.group.Expanded = !e.group.Expanded; }";
+    settings.ClientSideEvents.Init = "function(s, e) { if(window.matchMedia && window.matchMedia('(max-width: 992px)').matches){ for(var i = 0; i < s.GetGroupCount(); i++){ var g = s.GetGroup(i); if(g){ g.SetExpanded(false); } } } }";
     if (ViewBag.Tema != null && ((string)ViewBag.Tema).Equals("iOS"))
         settings.Styles.Item.Font.Size = System.Web.UI.WebControls.FontUnit.Point(8);
     if (ELMAR.DevHtmlHelper.Models.Util.IsMobileDevice(Request))
     {
         settings.Styles.Item.Font.Size = settings.Styles.GroupContent.Font.Size = System.Web.UI.WebControls.FontUnit.Point(18);
     }
-    foreach (var itemGrupo in Menus)
+    foreach (var itemGrupo in orderedMenuGroups)
     {
         if (itemGrupo.Pai != null)
         {
@@ -68,6 +83,7 @@
                 group.HeaderImage.Url = itemGrupo.Pai.GroupImage;
                 group.HeaderStyle.ImageSpacing = 0;
                 group.HeaderImage.Height = System.Web.UI.WebControls.Unit.Pixel(30);
+                group.Expanded = !isMobile && expanded;
                 group.ItemStyle.Font.Size = group.HeaderStyle.Font.Size = System.Web.UI.WebControls.FontUnit.Point(10);
                 if (ViewBag.Tema != null && ((string)ViewBag.Tema).Equals("iOS"))
                 {
