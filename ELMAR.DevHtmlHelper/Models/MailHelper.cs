@@ -5,6 +5,7 @@ using System;
 using System.Configuration;
 using System.Net;
 using System.Security;
+using System.Security.Authentication;
 
 namespace ELMAR.DevHtmlHelper.Models
 {
@@ -116,9 +117,29 @@ namespace ELMAR.DevHtmlHelper.Models
 
                 var message = new MimeMessage();
                 message.From.Add(new MailboxAddress(DisplayName, Sender));
-                message.To.Add(new MailboxAddress(null, Recipient));
-                if (RecipientCC != null)
-                    message.Cc.Add(new MailboxAddress(RecipientCC, RecipientCC));
+
+                try
+                {
+                    foreach (var item in Recipient.Split(';'))
+                    {
+                        if (!string.IsNullOrEmpty(item))
+                        {
+                            message.To.Add(new MailboxAddress(null, item));
+                        }
+                    }
+
+                    if (RecipientCC != null)
+                    {
+                        foreach (var item in RecipientCC.Split(';'))
+                        {
+                            if (!string.IsNullOrEmpty(item))
+                            {
+                                message.Cc.Add(new MailboxAddress(null, item));
+                            }
+                        }
+                    }
+                }
+                catch { }
                 message.Subject = Subject;
                 message.Body = new TextPart("html")
                 {
@@ -127,23 +148,17 @@ namespace ELMAR.DevHtmlHelper.Models
 
                 using (var client = new SmtpClient())
                 {
-                    // For demo-purposes, accept all SSL certificates (in case the server supports STARTTLS)
-                    client.ConnectAsync(_host, _port, _ssl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.None);
+                    if (!ConnectWithFallback(client, out Exception connectException))
+                        throw connectException ?? new Exception("Falha ao conectar no servidor SMTP.");
 
-                    var securePassword = new SecureString();
-
-                    foreach (char c in _pass)
-                        securePassword.AppendChar(c);
-
-                    securePassword.MakeReadOnly();
-
-                    var creds = new NetworkCredential(_user, securePassword);
-
-                    client.AuthenticateAsync(creds);
+                    if (!string.IsNullOrWhiteSpace(_user) && !string.IsNullOrWhiteSpace(_pass))
+                    {
+                        client.Authenticate(_user, _pass);
+                    }
 
                     client.Send(message);
 
-                    client.DisconnectAsync(true);
+                    client.Disconnect(true);
                 }
 
                 //smtp.Send(message);
@@ -156,16 +171,43 @@ namespace ELMAR.DevHtmlHelper.Models
 
                 //smtp.Dispose();
             }
-
             catch (Exception ex)
             {
                 ok = false;
                 this.Result = "Falha no envio do email.";
-                if (debug) //Detalhes técnicos exibidos apenas em modo debug
+                //if (debug) //Detalhes técnicos exibidos apenas em modo debug
                     this.Result += " Detalhes: " + ex.Message;
             }
 
             return ok;
+        }
+
+        private bool ConnectWithFallback(SmtpClient client, out Exception lastException)
+        {
+            lastException = null;
+            client.CheckCertificateRevocation = false;
+            client.SslProtocols = SslProtocols.Tls12;
+
+            SecureSocketOptions[] socketOptions = _ssl
+                ? new[] { SecureSocketOptions.SslOnConnect, SecureSocketOptions.StartTls, SecureSocketOptions.StartTlsWhenAvailable }
+                : new[] { SecureSocketOptions.StartTls, SecureSocketOptions.StartTlsWhenAvailable, SecureSocketOptions.None };
+
+            foreach (var option in socketOptions)
+            {
+                try
+                {
+                    client.Connect(_host, _port, option);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    lastException = ex;
+                    if (client.IsConnected)
+                        client.Disconnect(true);
+                }
+            }
+
+            return false;
         }
 
         public bool Send(out string result, bool debug = false)
@@ -175,9 +217,31 @@ namespace ELMAR.DevHtmlHelper.Models
             {
                 var message = new MimeMessage();
                 message.From.Add(new MailboxAddress(DisplayName, Sender));
-                message.To.Add(new MailboxAddress(null, Recipient));
-                if(RecipientCC != null)
-                    message.Cc.Add(new MailboxAddress(RecipientCC, RecipientCC));
+                //message.To.Add(new MailboxAddress(null, Recipient));
+                //if(RecipientCC != null)
+                //    message.Cc.Add(new MailboxAddress(RecipientCC, RecipientCC));
+                try
+                {
+                    foreach (var item in Recipient.Split(';'))
+                    {
+                        if (!string.IsNullOrEmpty(item))
+                        {
+                            message.To.Add(new MailboxAddress(null, item));
+                        }
+                    }
+
+                    if (RecipientCC != null)
+                    {
+                        foreach (var item in RecipientCC.Split(';'))
+                        {
+                            if (!string.IsNullOrEmpty(item))
+                            {
+                                message.Cc.Add(new MailboxAddress(null, item));
+                            }
+                        }
+                    }
+                }
+                catch { }
                 message.Subject = Subject;
                 message.Body = new TextPart("html")
                 {
@@ -186,7 +250,8 @@ namespace ELMAR.DevHtmlHelper.Models
 
                 using (var client = new SmtpClient())
                 {
-                    client.Connect(_host, _port, _ssl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.None);
+                    if (!ConnectWithFallback(client, out Exception connectException))
+                        throw connectException ?? new Exception("Falha ao conectar no servidor SMTP.");
 
                     var securePassword = new SecureString();
 
@@ -198,7 +263,7 @@ namespace ELMAR.DevHtmlHelper.Models
                     var creds = new NetworkCredential(_user, securePassword);
 
                     client.Authenticate(creds);
-                    
+
                     client.Send(message);
 
                     client.Disconnect(true);

@@ -2,6 +2,9 @@
 using Gma.QrCodeNet.Encoding.Windows.Render;
 using iTextSharp.text;
 using iTextSharp.text.pdf;
+using iTextSharp.text.pdf.security;
+using Org.BouncyCastle.Security;
+using Org.BouncyCastle.X509;
 using System;
 using System.Collections.Generic;
 using System.Configuration;
@@ -18,6 +21,7 @@ using System.Web;
 using System.Web.Mvc;
 using DeviceDetectorNET;
 using System.Net;
+using System.Security.Cryptography.X509Certificates;
 
 namespace ELMAR.DevHtmlHelper.Models
 {
@@ -690,7 +694,78 @@ namespace ELMAR.DevHtmlHelper.Models
             reader.Close();
 
             return newFile;
-        }        
+        }
+
+        public static string PDFSignWithCertificate(string pdfFile, byte[] certificadoPfx, string senha, string nomeSignatario = "", string sufix = "_signed.pdf", int linha = 0)
+        {
+            if (certificadoPfx == null || certificadoPfx.Length == 0)
+                throw new Exception("Certificado digital não configurado.");
+
+            if (string.IsNullOrWhiteSpace(senha))
+                throw new Exception("Senha do certificado digital não informada.");
+
+            string newFile = pdfFile.ToLower().Replace(".pdf", "") + sufix;
+
+            using (var cert = new X509Certificate2(certificadoPfx, senha, X509KeyStorageFlags.Exportable | X509KeyStorageFlags.PersistKeySet))
+            using (PdfReader reader = new PdfReader(pdfFile))
+            using (FileStream fs = new FileStream(newFile, FileMode.Create, FileAccess.Write))
+            {
+                PdfStamper stamper = PdfStamper.CreateSignature(reader, fs, '\0', null, true);
+                PdfSignatureAppearance appearance = stamper.SignatureAppearance;
+
+                appearance.Reason = "Assinatura digital de documento";
+                appearance.Location = "E-Protocolo";
+                appearance.SignDate = DateTime.Now;
+
+                var posY = 35 + (linha * 22);
+                appearance.SetVisibleSignature(new iTextSharp.text.Rectangle(36, posY, 320, posY + 42), reader.NumberOfPages, "AssinaturaDigital_" + Guid.NewGuid().ToString("N"));
+
+                if (!string.IsNullOrWhiteSpace(nomeSignatario))
+                {
+                    appearance.Layer2Text = "Assinado digitalmente por " + nomeSignatario + "\nData: " + DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss");
+                }
+
+                IExternalSignature externalSignature = new X509Certificate2Signature(cert, "SHA-256");
+
+                var bcCertType = Type.GetType("Org.BouncyCastle.X509.X509Certificate, itextsharp")
+                                 ?? Type.GetType("Org.BouncyCastle.X509.X509Certificate, BouncyCastle.Cryptography");
+                var dotNetUtilitiesType = Type.GetType("Org.BouncyCastle.Security.DotNetUtilities, itextsharp")
+                                         ?? Type.GetType("Org.BouncyCastle.Security.DotNetUtilities, BouncyCastle.Cryptography");
+
+                if (bcCertType == null || dotNetUtilitiesType == null)
+                    throw new Exception("Biblioteca de certificado digital não encontrada para assinatura do PDF.");
+
+                var fromX509Method = dotNetUtilitiesType.GetMethod("FromX509Certificate", new[] { typeof(X509Certificate2) });
+                if (fromX509Method == null)
+                    throw new Exception("Método de conversão do certificado não encontrado.");
+
+                var chainListType = typeof(List<>).MakeGenericType(bcCertType);
+                var chain = Activator.CreateInstance(chainListType);
+                var addMethod = chainListType.GetMethod("Add");
+                addMethod.Invoke(chain, new[] { fromX509Method.Invoke(null, new object[] { cert }) });
+
+                var signMethods = typeof(MakeSignature).GetMethods().Where(m => m.Name == "SignDetached").OrderByDescending(m => m.GetParameters().Length).ToList();
+                var signMethod = signMethods.FirstOrDefault();
+                if (signMethod == null)
+                    throw new Exception("Método de assinatura digital não encontrado.");
+
+                var parameters = signMethod.GetParameters();
+                object[] args;
+                if (parameters.Length == 8)
+                {
+                    var cryptoStandardValue = Enum.GetValues(parameters[7].ParameterType).GetValue(0);
+                    args = new object[] { appearance, externalSignature, chain, null, null, null, 0, cryptoStandardValue };
+                }
+                else
+                {
+                    args = new object[] { appearance, externalSignature, chain, null, null, null, 0 };
+                }
+
+                signMethod.Invoke(null, args);
+            }
+
+            return newFile;
+        }
 
         public static string GetFileExtension(string arquivo){
             return Path.GetExtension(arquivo);

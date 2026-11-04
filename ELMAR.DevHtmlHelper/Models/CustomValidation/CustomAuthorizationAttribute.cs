@@ -2,6 +2,8 @@
 using ELMAR.DevHtmlHelper.Models.TokenProvider;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
 using System.Web;
 using System.Web.Mvc;
 using System.Web.Routing;
@@ -31,8 +33,110 @@ namespace ELMAR.DevHtmlHelper.Models.CustomValidation
         public string Contexto { get; set; }
         UsuarioAutorizacao userAut = null;
 
+        private static string ExtractJwtToken(HttpContextBase httpContext)
+        {
+            string authorizationHeader = httpContext.Request.Headers["Authorization"];
+            if (!string.IsNullOrWhiteSpace(authorizationHeader) && authorizationHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                return authorizationHeader.Substring("Bearer ".Length).Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(httpContext.Request["jwt"]))
+                return httpContext.Request["jwt"];
+
+            if (!string.IsNullOrWhiteSpace(httpContext.Request["access_token"]))
+                return httpContext.Request["access_token"];
+
+            HttpCookie jwtCookie = httpContext.Request.Cookies["fwk_jwt"];
+            return jwtCookie?.Value;
+        }
+
+        private void TryAuthenticateFromJwt(HttpContextBase httpContext)
+        {
+            if (httpContext?.Session == null)
+                return;
+
+            if (httpContext.Session["USUARIO"] != null && httpContext.Session["PERFIL"] != null)
+                return;
+
+            string jwtToken = ExtractJwtToken(httpContext);
+            if (string.IsNullOrWhiteSpace(jwtToken))
+                return;
+
+            string pathApp = ConfigurationManager.AppSettings["pathApp"];
+            if (string.IsNullOrWhiteSpace(pathApp) && httpContext.Request?.Url != null)
+            {
+                pathApp = httpContext.Request.Url.GetLeftPart(UriPartial.Authority);
+            }
+
+            AuthenticationTicket ticket;
+            try
+            {
+                ticket = new CustomJwtFormat((pathApp ?? string.Empty).TrimEnd('/')).Unprotect(jwtToken);
+            }
+            catch
+            {
+                return;
+            }
+
+            ClaimsIdentity identity = ticket?.Identity;
+            if (identity == null)
+                return;
+
+            string contexto = identity.Claims.FirstOrDefault(c => c.Type == ClaimTypes.PrimarySid || c.Type == "ctx")?.Value;
+            string perfil = identity.Claims.FirstOrDefault(c => c.Type == ClaimTypes.Role || c.Type == "perfil")?.Value;
+            string matricula = identity.Claims.FirstOrDefault(c => c.Type == ClaimTypes.Name || c.Type == "matricula")?.Value;
+            string cpf = identity.Claims.FirstOrDefault(c => c.Type == "cpf")?.Value;
+            string fwkToken = identity.Claims.FirstOrDefault(c => c.Type == "fwk_token")?.Value;
+            string nome = identity.Claims.FirstOrDefault(c => c.Type == "nome")?.Value;
+            string codigoUsuarioText = identity.Claims.FirstOrDefault(c => c.Type == "codigo_usuario")?.Value;
+
+            if (string.IsNullOrWhiteSpace(contexto))
+                contexto = httpContext.Request["ctx"] ?? httpContext.Request["e"];
+            if (string.IsNullOrWhiteSpace(contexto))
+                contexto = Core.GetSetCTX(httpContext);
+            if (string.IsNullOrWhiteSpace(perfil))
+                perfil = "SERVIDOR";
+
+            int codigoUsuario;
+            if (!int.TryParse(codigoUsuarioText, out codigoUsuario))
+                codigoUsuario = 9999999;
+
+            using (var fwkContexto = new FwkContexto())
+            {
+                var perfilObj = fwkContexto.UsuarioPerfis.Find(perfil) ?? fwkContexto.UsuarioPerfis.Find("SERVIDOR");
+                var usuarioContexto = new UsuarioAlcada
+                {
+                    CodigoUsuario = codigoUsuario,
+                    Contexto = contexto,
+                    UsuarioPerfil = perfil,
+                    Perfil = perfilObj
+                };
+
+                httpContext.Session["USUARIO"] = new Usuario
+                {
+                    Codigo = codigoUsuario,
+                    Login = matricula ?? string.Empty,
+                    Nome = string.IsNullOrWhiteSpace(nome) ? matricula : nome,
+                    Email = "suporte@elmar.inf.br",
+                    Ativo = true,
+                    Contextos = new List<UsuarioAlcada> { usuarioContexto }
+                };
+            }
+
+            httpContext.Session["PERFIL"] = perfil;
+            httpContext.Session["USER"] = matricula;
+            httpContext.Session["CPF"] = cpf;
+            httpContext.Session["TOKEN"] = fwkToken;
+            httpContext.Session["JWT_TOKEN"] = jwtToken;
+            httpContext.Session["CTX"] = contexto;
+            Core.GetSetCTX(httpContext, contexto);
+        }
+
         protected override bool AuthorizeCore(HttpContextBase httpContext)
         {
+            TryAuthenticateFromJwt(httpContext);
+
             //write here custom authorization logic
             #region Valida a autorização/parametrização a partir do FWK
             this.Contexto = httpContext.Request["ctx"] ?? httpContext.Request["e"];
