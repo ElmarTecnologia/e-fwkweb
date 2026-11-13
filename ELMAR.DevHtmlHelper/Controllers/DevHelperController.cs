@@ -530,8 +530,11 @@ namespace ELMAR.DevHtmlHelper.Controllers
         /// <returns></returns>
         public ActionResult ChartViewPartial(IEnumerable dtSource = null, string sqlCode = "", string chartName = "", string chartTitulo = "", string chartSubTitulo = "", string Series = "", string SeriesData = "", string chartArgumento = "", string chartValor = "", string Altura = "300", string Largura = "400", string Tema = "Default", string Tipo = "Bar", bool isCallBack = false, bool ExibeLegenda = true, string CTX = "")
         {
-            string viewFile = "DevHelper/ChartViewPartial";
-            
+            // Permite ativar gráficos DevExtreme via appSetting "UseDevExtremeChart"
+            string viewFile = string.Equals(FwkConfig.GetSettingValue("UseDevExtremeChart"), "true", StringComparison.OrdinalIgnoreCase)
+                ? "DevHelper/ChartViewPartial.DevExtreme"
+                : "DevHelper/ChartViewPartial";
+
             #region CallBack Action
             if (isCallBack)
             {
