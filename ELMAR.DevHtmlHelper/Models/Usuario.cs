@@ -335,9 +335,9 @@ namespace ELMAR.DevHtmlHelper.Models
                 return true;
             }
 
-            if (CTX.Equals(string.Empty) || Session["PERFIL"] == null)
+            if (string.IsNullOrEmpty(CTX) || Session["PERFIL"] == null)
             {                
-                userAutorizacao.Info = CTX.Equals(string.Empty) ? "Sessão perdida, por favor, efetue o login..." : string.Empty;
+                userAutorizacao.Info = string.IsNullOrEmpty(CTX) ? "Sessão perdida, por favor, efetue o login..." : string.Empty;
                 userAutorizacao.Redirect = CustomLogin + "?ctx=" + CTX + "&Alert=" + userAutorizacao.Info + "&RedirectTo=" + absoluteUrl;
                 return false;
             }

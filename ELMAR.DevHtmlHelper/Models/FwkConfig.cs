@@ -77,6 +77,15 @@ namespace ELMAR.DevHtmlHelper.Models
                     }
                     //DB Commit 
                     _contexto.SaveChanges();
+
+                    //Atualiza os dados em memória para evitar retorno de valor antigo após refresh
+                    if (Session != null)
+                    {
+                        Session[Chave] = currentValue;
+                    }
+
+                    var updatedConfigs = (from cnf in _contexto.Configs select cnf).ToList();
+                    MemoryCacheObject<List<FwkConfig>>.StoreDataInCache("_fwkConfigs", updatedConfigs);
                 }
                 #endregion
 

@@ -1428,10 +1428,19 @@ namespace ELMAR.DevHtmlHelper.Models
                             client.Connect();
                             sshIsRunning = true;
                             foreach (string comando in comandos)
-                            {                                
+                            {
                                 var output = client.RunCommand(comando);
-                                result += output.Result + Environment.NewLine;
-                                sucesso = true;                  
+                                string commandResult = (output.Result ?? string.Empty);
+                                string commandError = (output.Error ?? string.Empty);
+
+                                if (!string.IsNullOrWhiteSpace(commandResult))
+                                    result += commandResult + Environment.NewLine;
+
+                                if (!string.IsNullOrWhiteSpace(commandError))
+                                    result += commandError + Environment.NewLine;
+
+                                if (output.ExitStatus != 0 || !string.IsNullOrWhiteSpace(commandError))
+                                    sucesso = false;
                             }
                             client.Disconnect();
                             sshIsRunning = false;
@@ -1439,7 +1448,7 @@ namespace ELMAR.DevHtmlHelper.Models
                     }
                     catch (Exception ex)
                     {
-                        result = ex.Message; //Variável de retorno OUT
+                        result += (string.IsNullOrWhiteSpace(result) ? string.Empty : Environment.NewLine) + ex.Message; //Variável de retorno OUT
                         sucesso = false;     //Flag para indicar a falha na execução
                                              //throw ex;
                         sshIsRunning = false;
