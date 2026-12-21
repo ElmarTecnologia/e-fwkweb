@@ -1064,87 +1064,161 @@ namespace ELMAR.DevHtmlHelper.Models
             return strBuilder;
         }
 
+        /// <summary>
+        /// Adiciona os filtros da requisição à consulta, gerando literais validados/escapados.
+        /// Prefira AddQueryFiltersParams, que gera parâmetros (@fltN).
+        /// </summary>
         public static StringBuilder AddQueryFilters(StringBuilder strBuilder, List<string> filterFields, HttpRequestBase filtros, Dictionary<string, string> Tabela_Descritor, string Tabela, Dictionary<string, string>  filterValues = null)
         {
+            return BuildQueryFilters(strBuilder, filterFields, filtros, Tabela_Descritor, Tabela, null, filterValues);
+        }
+
+        /// <summary>
+        /// Adiciona os filtros da requisição à consulta usando parâmetros; os valores são incluídos em sqlParams
+        /// </summary>
+        public static StringBuilder AddQueryFiltersParams(StringBuilder strBuilder, List<string> filterFields, HttpRequestBase filtros, Dictionary<string, string> Tabela_Descritor, string Tabela, IDictionary<string, object> sqlParams, Dictionary<string, string> filterValues = null)
+        {
+            if (sqlParams == null)
+                throw new ArgumentNullException(nameof(sqlParams));
+            return BuildQueryFilters(strBuilder, filterFields, filtros, Tabela_Descritor, Tabela, sqlParams, filterValues);
+        }
+
+        private static StringBuilder BuildQueryFilters(StringBuilder strBuilder, List<string> filterFields, HttpRequestBase filtros, Dictionary<string, string> Tabela_Descritor, string Tabela, IDictionary<string, object> sqlParams, Dictionary<string, string> filterValues)
+        {
+            Func<object, string> bind = value =>
+            {
+                if (sqlParams == null)
+                    return ToSqlLiteral(value);
+                string name = "@flt" + sqlParams.Count;
+                sqlParams[name] = value;
+                return name;
+            };
+
+            filterValues = filterValues ?? new Dictionary<string, string>();
+            if (filtros != null && filtros.Params.Count > 0)
+            {
+                foreach (var item in filtros.Params.Keys)
+                {
+                    if (item != null && !filterValues.ContainsKey(item.ToString()))
+                        filterValues[item.ToString()] = filtros.Params[item.ToString()];
+                }
+            }
+
             //DataTable tabelaInfo = ((DataView)Core.getTabelaInfo(Tabela)).ToTable();
             for (int i = 0; i < filterFields.Count; i++)
             {
                 //Dicionário para obter o nome físico do campo na base de dados a partir de seu alias no select
-                string campoFiltro = filterFields[i].Trim();
+                string filtroKey = filterFields[i].Trim();
+                string campoFiltro = filtroKey;
                 if (string.IsNullOrEmpty(campoFiltro))
                     continue;
                 if (Tabela_Descritor != null &&
                     (
                     //Seleção via ALIAS
-                    Tabela_Descritor.ContainsKey(filterFields[i].Trim())
+                    Tabela_Descritor.ContainsKey(filtroKey)
                     //Seleção via Nome do Campo na Tabela  
-                    || Tabela_Descritor.ContainsValue(filterFields[i].Trim())
+                    || Tabela_Descritor.ContainsValue(filtroKey)
                     )
                     )
-                    campoFiltro = Tabela_Descritor.ContainsKey(filterFields[i].Trim()) ? Tabela_Descritor[filterFields[i].Trim()].Trim() : filterFields[i].Trim();
+                    campoFiltro = Tabela_Descritor.ContainsKey(filtroKey) ? Tabela_Descritor[filtroKey].Trim() : filtroKey;
                 else
-                    throw new Exception("Filtro '" + filterFields[i].Trim() + "' não permitido ou inválido.");
+                    throw new Exception("Filtro '" + filtroKey + "' não permitido ou inválido.");
 
-                filterValues = filterValues ?? new Dictionary<string, string>();
-                if (filtros != null && filtros.Params.Count > 0)
+                string valor, valorIni, valorEnd;
+                filterValues.TryGetValue(filtroKey, out valor);
+                filterValues.TryGetValue(filtroKey + "#ini", out valorIni);
+                filterValues.TryGetValue(filtroKey + "#end", out valorEnd);
+                bool isIntervalo = !string.IsNullOrEmpty(valorIni);
+
+                if (string.IsNullOrEmpty(valor) && !isIntervalo)
+                    continue;
+
+                string fieldType = "character";
+                try
                 {
-                    foreach (var item in filtros.Params.Keys)
-                    {
-                        filterValues.Add(item.ToString(), filtros.Params[item.ToString()]);
-                    }                        
+                    //Tenta pegar o tipo da coluna
+                    fieldType = Core.GetTabelaFieldInfo(Tabela, campoFiltro).Split(' ')[0];
                 }
-
-                if (!string.IsNullOrEmpty(filterValues[filterFields[i].Trim().ToString()]) || !string.IsNullOrEmpty(filterValues[filterFields[i].Trim().ToString() + "#ini"]))
+                catch { }
+                switch (fieldType)
                 {
-                    string fieldType = "character";
-                    try
-                    {
-                        //Tenta pegar o tipo da coluna
-                        fieldType = Core.GetTabelaFieldInfo(Tabela, campoFiltro).Split(' ')[0];
-                    }
-                    catch { }
-                    switch (fieldType)
-                    {
-                        case "integer":
-                        case "bigint":
-                        case "smallint":
-                        case "double":
-                            if (filterValues.ContainsKey(filterFields[i].Trim().ToString() + "#ini"))
-                            {
-                                strBuilder.Append(String.Format(" and \"" + campoFiltro + "\" >= {0} and \"" + campoFiltro + "\" <= {1}", filterValues[filterFields[i].Trim().ToString() + "#ini"].ToUpper(), filterValues[filterFields[i].Trim().ToString() + "#end"].ToUpper()));
-                            }
-                            else if (filterValues.ContainsKey(filterFields[i].Trim().ToString()))
-                            {
-                                strBuilder.Append(String.Format(" and \"" + campoFiltro + "\" = {0} ", filterValues[filterFields[i].Trim().ToString()].ToUpper()));
-                            }
-                            break;
-                        case "timestamp":
-                        case "time":
-                        case "date":
-                            if (filterValues.ContainsKey(filterFields[i].Trim().ToString() + "#ini"))
-                            {
-                                strBuilder.Append(String.Format(" and \"" + campoFiltro + "\" between '{0}' and '{1}'", filterValues[filterFields[i].Trim().ToString() + "#ini"].ToUpper(), filterValues[filterFields[i].Trim().ToString() + "#end"].ToUpper()));
-                            }
-                            else if (filterValues.ContainsKey(filterFields[i].Trim().ToString()))
-                            {
-                                strBuilder.Append(String.Format(" and \"" + campoFiltro + "\" = '{0}' ", filterValues[filterFields[i].Trim().ToString()].ToUpper()));
-                            }
-                            break;
-                        default:
-                            if (filterValues.ContainsKey(filterFields[i].Trim().ToString() + "#ini"))
-                            {
-                                strBuilder.Append(String.Format(" and \"" + campoFiltro + "\" between '{0}' and '{1}'", filterValues[filterFields[i].Trim().ToString() + "#ini"].ToUpper(), filterValues[filterFields[i].Trim().ToString() + "#end"].ToUpper()));
-                            }
-                            else if (filterValues.ContainsKey(filterFields[i].Trim().ToString()))
-                            {
-                                //INFO: SIMILAR TO aceita multiplos valores '%(a|b|c)%'
-                                strBuilder.Append(String.Format(" and UPPER(" + campoFiltro + ") similar to UPPER('%{0}%') ", filterValues[filterFields[i].Trim().ToString()].ToUpper()));
-                            }
-                            break;
-                    }
+                    case "integer":
+                    case "bigint":
+                    case "smallint":
+                    case "double":
+                        decimal numIni, numEnd, num;
+                        if (isIntervalo)
+                        {
+                            if (TryParseFilterNumber(valorIni, out numIni) && TryParseFilterNumber(valorEnd, out numEnd))
+                                strBuilder.Append(" and \"" + campoFiltro + "\" >= " + bind(numIni) + " and \"" + campoFiltro + "\" <= " + bind(numEnd));
+                        }
+                        else if (TryParseFilterNumber(valor, out num))
+                        {
+                            strBuilder.Append(" and \"" + campoFiltro + "\" = " + bind(num) + " ");
+                        }
+                        break;
+                    case "timestamp":
+                    case "time":
+                    case "date":
+                        DateTime dtIni, dtEnd, dt;
+                        if (isIntervalo)
+                        {
+                            if (TryParseFilterDate(valorIni, out dtIni) && TryParseFilterDate(valorEnd, out dtEnd))
+                                strBuilder.Append(" and \"" + campoFiltro + "\" between " + bind(dtIni) + " and " + bind(dtEnd));
+                        }
+                        else if (TryParseFilterDate(valor, out dt))
+                        {
+                            strBuilder.Append(" and \"" + campoFiltro + "\" = " + bind(dt) + " ");
+                        }
+                        break;
+                    default:
+                        if (isIntervalo)
+                        {
+                            strBuilder.Append(" and \"" + campoFiltro + "\" between " + bind(valorIni.ToUpper()) + " and " + bind((valorEnd ?? string.Empty).ToUpper()));
+                        }
+                        else
+                        {
+                            //INFO: SIMILAR TO aceita multiplos valores '%(a|b|c)%'
+                            strBuilder.Append(" and UPPER(" + campoFiltro + ") similar to UPPER('%' || " + bind(valor.ToUpper()) + " || '%') ");
+                        }
+                        break;
                 }
             }
             return strBuilder;
+        }
+
+        private static bool TryParseFilterNumber(string value, out decimal number)
+        {
+            number = 0;
+            if (string.IsNullOrWhiteSpace(value))
+                return false;
+            return decimal.TryParse(value.Trim(), NumberStyles.Number, CultureInfo.GetCultureInfo("pt-BR"), out number)
+                || decimal.TryParse(value.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out number);
+        }
+
+        private static bool TryParseFilterDate(string value, out DateTime date)
+        {
+            date = DateTime.MinValue;
+            if (string.IsNullOrWhiteSpace(value))
+                return false;
+            return DateTime.TryParse(value.Trim(), CultureInfo.GetCultureInfo("pt-BR"), DateTimeStyles.None, out date)
+                || DateTime.TryParse(value.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+        }
+
+        /// <summary>
+        /// Converte um valor em literal SQL seguro (texto escapado, número e data em formato invariável)
+        /// </summary>
+        public static string ToSqlLiteral(object value)
+        {
+            if (value == null || value == DBNull.Value)
+                return "NULL";
+            if (value is DateTime)
+                return "'" + ((DateTime)value).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "'";
+            if (value is decimal || value is int || value is long || value is short || value is double || value is float)
+                return Convert.ToString(value, CultureInfo.InvariantCulture);
+            if (value is bool)
+                return ((bool)value) ? "TRUE" : "FALSE";
+            return "'" + value.ToString().Replace("'", "''") + "'";
         }
 
         public static StringBuilder AddQueryCustomFilters(StringBuilder strBuilder, Dictionary<string, string> customFilters)
