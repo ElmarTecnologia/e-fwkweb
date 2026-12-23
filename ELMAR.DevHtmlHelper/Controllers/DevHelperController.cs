@@ -280,8 +280,7 @@ namespace ELMAR.DevHtmlHelper.Controllers
 
             #region Set DtSource Cache
             //MemoryCacheObject<DataView>.StoreDataInCache("SessionModel" + nameUI + CTX, (DataView)dtSource);
-            while (!SetDataToCache("SessionModel" + nameUI + CTX, dtSource))
-                SetDataToCache("SessionModel" + nameUI + CTX, dtSource);
+            SetDataToCache("SessionModel" + nameUI + CTX, dtSource);
             #endregion
 
             return PartialView(viewFile, dtSource);
@@ -943,7 +942,7 @@ namespace ELMAR.DevHtmlHelper.Controllers
             }            
         }
         
-        private bool SetDataToCache(string key, object value)
+        private void SetDataToCache(string key, object value)
         {
             var cacheItemPolicy = new CacheItemPolicy()
             {
@@ -951,11 +950,7 @@ namespace ELMAR.DevHtmlHelper.Controllers
                 AbsoluteExpiration = DateTime.Now.AddHours(1)
             };
 
-            if (_cache.Contains(key))
-                _cache.Remove(key);
-
-            //remember to use the above created object as third parameter.
-            return _cache.Add(key, value, cacheItemPolicy);
+            _cache.Set(key, value, cacheItemPolicy);
         }
 
         private object GetDataFromCache(string key)
